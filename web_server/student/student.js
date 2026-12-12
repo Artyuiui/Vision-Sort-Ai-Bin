@@ -29,16 +29,31 @@ function loadStudentData() {
   }
 }
 
+function renderHistoryMessage(tbody, message) {
+  const row = document.createElement('tr');
+  const cell = document.createElement('td');
+  cell.colSpan = 3;
+  cell.style.textAlign = 'center';
+  cell.style.color = 'var(--muted)';
+  cell.textContent = message;
+  row.appendChild(cell);
+  tbody.replaceChildren(row);
+}
+
 async function loadHistory() {
+  const tbody = document.getElementById('history-tbody');
+  renderHistoryMessage(tbody, 'กำลังโหลดประวัติการคัดแยก…');
   const user = JSON.parse(localStorage.getItem('vs_user') || '{}');
   try {
     const res = await fetch(`../api/get_data.php?action=student_history&user_id=${encodeURIComponent(user.id)}`);
+    if (!res.ok) throw new Error(`History request failed: HTTP ${res.status}`);
     const data = await res.json();
-    const tbody = document.getElementById('history-tbody');
-    tbody.innerHTML = '';
+    if (data?.status !== 'success' || !Array.isArray(data.history)) {
+      throw new Error('Invalid student history response');
+    }
 
     // อัปเดตโปรไฟล์จากฐานข้อมูล (แทน localStorage ถ้าต้องการความสดใหม่)
-    if (data.status === 'success' && data.profile) {
+    if (data.profile) {
       document.getElementById('stu-id').textContent = data.profile.id || '-';
       document.getElementById('stu-name').textContent = data.profile.name || '-';
       document.getElementById('stu-class').textContent = data.profile.class || '-';
@@ -59,6 +74,7 @@ async function loadHistory() {
         'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
       ];
       const dateObj = new Date(dateString);
+      if (Number.isNaN(dateObj.getTime())) return '–';
       const day = dateObj.getDate();
       const month = months[dateObj.getMonth()];
       const year = dateObj.getFullYear() + 543; // แปลงเป็น พ.ศ.
@@ -66,20 +82,24 @@ async function loadHistory() {
       return `${day} ${month} ${year} ${time}`;
     }
 
-    if (data.status === 'success' && Array.isArray(data.history) && data.history.length > 0) {
-      data.history.forEach(row => {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td>${formatThaiDate(row.timestamp)}</td>
-          <td>${row.waste_type}</td>
-          <td>${row.score}</td>
-        `;
-        tbody.appendChild(tr);
-      });
-    } else {
-      tbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--muted)">ไม่มีข้อมูล</td></tr>`;
+    if (data.history.length === 0) {
+      renderHistoryMessage(tbody, 'ยังไม่มีประวัติการคัดแยก');
+      return;
     }
+
+    const rows = data.history.map(row => {
+      const tr = document.createElement('tr');
+      const timestamp = row.timestamp == null ? '–' : formatThaiDate(row.timestamp);
+      for (const value of [timestamp, row.waste_type ?? '–', row.score ?? '–']) {
+        const cell = document.createElement('td');
+        cell.textContent = String(value);
+        tr.appendChild(cell);
+      }
+      return tr;
+    });
+    tbody.replaceChildren(...rows);
   } catch (err) {
+    renderHistoryMessage(tbody, 'โหลดประวัติไม่สำเร็จ กรุณาลองรีเฟรชหน้านี้');
     console.error('โหลดประวัติไม่สำเร็จ', err);
   }
 }
